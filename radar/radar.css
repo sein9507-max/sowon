@@ -129,3 +129,9 @@ body.hassel #toast { bottom: 90px; }
 #sjBox .hist { display: block; width: 100%; text-align: left; border-radius: 10px; font-weight: 700; font-size: 12px; padding: 6px 10px; margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #sjBox .hist small { color: var(--muted); font-weight: 400; }
 button.mini { font-size: 11px; padding: 2px 8px; margin-top: 6px; }
+
+/* 1.15.0 카드 🎬 대본제작 */
+.card .mkbtn { margin-top: 8px; width: 100%; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--lime); background: transparent; color: var(--lime); font-weight: 800; font-size: 13px; cursor: pointer; }
+.card .mkbtn:hover { background: var(--lime); color: #06182B; }
+.card .mkbtn.on { border-color: rgba(255,255,255,.25); color: rgba(255,255,255,.6); }
+.card .mkbtn:disabled { opacity: .6; }

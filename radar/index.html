@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0B1220">
 <meta http-equiv="Cache-Control" content="no-cache">
 <title>떡상 레이더</title>
-<link rel="stylesheet" href="radar.css?v=1.14.0">
+<link rel="stylesheet" href="radar.css?v=1.15.0">
 </head>
 <body>
 <header class="top">
@@ -72,7 +72,8 @@
       <textarea id="dMemo" placeholder="벤치마킹 메모: 훅(첫 3초)이 뭔지, 구조, 내 버전 아이디어 — 적고 밖을 누르면 보드에 저장"></textarea>
       <div class="btns">
         <button id="dSave" class="accent" title="보드에 저장 + 소원저장소 대본 스택(받아쓰기→대본 정리→문장틀·소구점 학습)">💾 저장 → 레퍼로 쓰기</button>
-        <button id="dSel" class="accent">🎬 대본 뽑기에 담기</button>
+        <button id="dMake" class="accent" title="이 영상으로 내 대본을 바로 만들어 소원저장소 완성대본에 쌓아요">⚡ 바로 대본제작</button>
+        <button id="dSel">🎬 대본 뽑기에 담기</button>
         <button id="dPick">📄 기획표에 담기</button>
         <button id="dScript">🎬 대본 탭에 넣기</button>
         <button id="dPrompt">📋 분석 프롬프트 복사</button>
@@ -118,6 +119,6 @@
 
 <div id="selBar" role="region" aria-label="고른 레퍼"><b id="selCount"></b><span id="selList"></span><button id="selGo" type="button" class="accent">🎬 대본 뽑기</button><button id="selClear" type="button">선택 해제</button></div>
 <div id="toast"></div>
-<script src="radar.js?v=1.14.0"></script>
+<script src="radar.js?v=1.15.0"></script>
 </body>
 </html>

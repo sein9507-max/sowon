@@ -354,6 +354,11 @@
     if (m.fmult != null) { const f = el('span', m.fmult >= 2 ? 'up' : '', `팔로워×${m.fmult >= 10 ? Math.round(m.fmult) : m.fmult.toFixed(1)}`); f.title = '조회수 ÷ 팔로워'; met.append(f); }
     const sc = el('span', 'score', `점수 ${m.score}`); sc.title = Object.entries(m.parts).map(([k, v]) => `${k} ${Math.round(v || 0)}`).join(' + '); met.append(sc);
     body.append(met);
+    if (x.platform === 'insta' || x.platform === 'yt' || x.platform === 'tt') {   // 1.15.0 (12/16 사용자 "마음에 드는 영상 대본제작 버튼 누르면 바로"): 누르면 받아쓰기→정리→대본까지 맥북이 이어서 하고 소원저장소 완성대본에 쌓인다
+      const mk = el('button', 'mkbtn' + (made[x.code] ? ' on' : ''), made[x.code] ? '✓ 대본제작 보냄' : '🎬 대본제작'); mk.type = 'button'; mk.title = '이 영상으로 내 대본을 바로 만들어 소원저장소 완성대본 탭에 쌓아요(3~6분)';
+      mk.addEventListener('click', (e) => { e.stopPropagation(); makeScriptNow(x, mk); });
+      body.append(mk);
+    }
     c.append(th, body);
     c.addEventListener('click', () => openDetail(x));
     return c;
@@ -488,6 +493,7 @@
     $('#dPick').textContent = board.picks[x.id] ? '📄 기획표에 담김 (누르면 빼기)' : '📄 기획표에 담기';
     $('#dWatch').textContent = board.watch[x.user] ? '★ 감시 중 (누르면 해제)' : '☆ 이 계정 감시';
     $('#dSel').textContent = sel.has(x.id) ? '✓ 대본 뽑기에 담김 (누르면 빼기)' : '🎬 대본 뽑기에 담기';
+    { const ok = x.platform === 'insta' || x.platform === 'yt' || x.platform === 'tt'; $('#dMake').hidden = !ok; $('#dMake').textContent = made[x.code] ? '✓ 대본제작 보냄 (다시 누르면 한 편 더)' : '⚡ 바로 대본제작'; }
     { const hk = hookOf(x), st = structOf(x), nz = noiseOf(x); $('#dHook').textContent = `🎣 후킹 첫 문장${hk.from ? `(${hk.from})` : ''}: ${hk.text || '없음'}${st.length ? ` · 구조: ${st.join(' → ')}` : ''}${talkOf(x) ? ' · 🎙 말로 풀 수 있는 주제' : ''}${nz ? ` · ${nz.label}` : ''}`; }
     $('#detail').showModal();
   }
@@ -495,6 +501,29 @@
   async function saveBoard(msg) {
     try { board = await updateJson(`${CFG.dir}/보드.json`, (d) => ({ ...d, saved: { ...(d.saved || {}), ...board.saved }, watch: { ...board.watch }, picks: { ...board.picks }, memos: { ...(d.memos || {}), ...board.memos }, updatedAt: isoLocal(new Date()) }), `레이더 보드: ${msg}`); if (board && !board.saved) board = { saved: {}, watch: {}, picks: {}, memos: {}, ...board }; }
     catch (e) { toast(`보드 저장 실패: ${e.message || e}`); }
+  }
+  // 🎬 대본제작: 대본 스택 항목에 want(누른 시각)를 적는다. 스택에 없으면 대기로 넣고, 있으면 want 만 새로 — 맥북 상주(대본스택_받기.py)가 받아쓰기·정리 뒤
+  // 대본_매일하나.py --새레퍼 로 한 편을 써서 아이디어뇌/대본/<달>.json(소원저장소 완성대본)에 🤖 자동으로 쌓는다.
+  const made = LS.get('radar.made', {});
+  async function makeScriptNow(x, btn) {
+    if (!token) { openSetup(); return; }
+    const now = new Date(), m = metrics(x); let state = '';
+    if (btn) { btn.disabled = true; btn.textContent = '보내는 중…'; }
+    try {
+      await updateJson(`${CFG.stackDir.replace('스택', '대본스택')}/스택.json`, (d) => {
+        const entries = Array.isArray(d.entries) ? d.entries : [];
+        const cur = entries.find((e) => (x.code && e.code === x.code) || e.url === x.url);
+        if (cur) { cur.want = isoLocal(now); delete cur.scriptedAt; delete cur.scriptError; cur.scriptTries = 0; if (cur.status === '실패') { cur.status = '대기'; cur.error = ''; } state = cur.status === '정리완료' ? 'ready' : 'wait'; }
+        else { state = 'new'; entries.push({ id: makeId(now), at: isoLocal(now), url: x.url, code: x.code, memo: board.memos[x.id] || `레이더 대본제작 · ${platName(x)} @${x.user} · 조회 ${short(x.views)} · ${m.mult ? m.mult.toFixed(1) + '배 · ' : ''}점수 ${m.score}`,
+          status: '대기', error: '', from: '레이더', want: isoLocal(now), video: x.video || '', caption: (x.caption || '').slice(0, 1500), user: x.user, views: x.views, likes: x.likes, comments: x.comments, postedAt: x.postedAt, topic: x.topic || '' }); }
+        return { ...d, entries };
+      }, `레이더 대본제작 @${x.user}`);
+      made[x.code] = isoLocal(now); LS.set('radar.made', made);
+      toast(state === 'ready' ? '대본제작 보냈어요 — 받아쓰기가 있어서 3~4분 뒤 소원저장소 완성대본에 쌓여요' : '대본제작 보냈어요 — 맥북이 영상을 받아쓰고 대본까지 써서 5~7분 뒤 소원저장소 완성대본에 쌓여요');
+      if (btn) { btn.textContent = '✓ 대본제작 보냄'; btn.classList.add('on'); }
+      if (current && current.id === x.id) $('#dMake').textContent = '✓ 대본제작 보냄 (다시 누르면 한 편 더)';
+    } catch (e) { toast(`대본제작을 못 보냈어요: ${e.message || e}`); if (btn) btn.textContent = '🎬 대본제작'; }
+    finally { if (btn) btn.disabled = false; }
   }
   async function pushToScriptStack(x) {   // 소원저장소 '대본 스택'(아이디어뇌/대본스택/스택.json)에 대기 항목으로 넣는다 → 맥북이 받아쓰기·정리·학습
     const now = new Date(); const m = metrics(x);
@@ -698,6 +727,7 @@
     });
     $('#dPick').addEventListener('click', async () => { if (!current) return; if (board.picks[current.id]) delete board.picks[current.id]; else board.picks[current.id] = isoLocal(new Date()); await saveBoard('기획표'); $('#dPick').textContent = board.picks[current.id] ? '📄 기획표에 담김 (누르면 빼기)' : '📄 기획표에 담기'; render(); renderSide(); });
     $('#dWatch').addEventListener('click', async () => { if (!current || !current.user) return; if (board.watch[current.user]) delete board.watch[current.user]; else board.watch[current.user] = isoLocal(new Date()); await saveBoard('감시 계정'); $('#dWatch').textContent = board.watch[current.user] ? '★ 감시 중 (누르면 해제)' : '☆ 이 계정 감시'; render(); renderSide(); });
+    $('#dMake').addEventListener('click', () => { if (current) makeScriptNow(current, null); });
     $('#dPrompt').addEventListener('click', async () => { if (!current) return; const t = promptText(current, metrics(current)); try { await navigator.clipboard.writeText(t); toast('분석 프롬프트를 복사했어요 → 클로드에 붙여넣기'); } catch { window.prompt('복사하세요', t); } });
     $('#dScript').addEventListener('click', async () => {
       if (!current) return; const x = current, m = metrics(x); const now = new Date(); const month = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
@@ -720,7 +750,7 @@
   if (token) { loadHistory(); pollJobs(true); }
   window.radarDebug = { get items() { return items; }, metrics, filtered, noiseOf, talkOf, hookOf, structOf, fitGroup, F, get hidden() { return hiddenNoise; }, get merged() { return mergedDup; } };   // 시험·진단용(읽기)
   // 배포가 바뀌면 열려 있던 탭이 스스로 다시 뜬다(11/5: 어젯밤부터 열려 있던 탭이 옛 코드로 "전체 7 · 0개 표시"를 보여 주던 것. 🔄 새로고침은 자료만 다시 읽는다)
-  const VERSION = '1.14.0';   // index.html 의 radar.js?v= 과 같게 올린다
+  const VERSION = '1.15.0';   // index.html 의 radar.js?v= 과 같게 올린다
   async function checkVersion() { try { const r = await fetch(`index.html?_=${Date.now()}`, { cache: 'no-store' }); const m = (await r.text()).match(/radar\.js\?v=([\d.]+)/); if (m && m[1] !== VERSION) location.reload(); } catch { /* 파일로 열었거나 잠깐 끊김 */ } }
   setInterval(() => { if (!document.hidden) { checkVersion(); loadAll(false); } }, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });

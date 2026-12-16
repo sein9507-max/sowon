@@ -1117,7 +1117,7 @@ function rAdd(url, memo) {
   const now = new Date();
   rq.push({ op: 'add', entry: { id: SW.makeId(now), at: localISO(now), url: clean, code, memo: memo || '', status: '대기' } });
   rPersist(); renderRefs(); rFlush();
-  toast('스택에 쌓았어요. 맥북이 5분 안에 받아쓰기해요'); return true;
+  toast('스택에 쌓았어요. 맥북이 받아쓰고 대본까지 써서 완성대본에 쌓아요 (5~7분)'); return true;
 }
 // 받아쓰기가 끝난 것을 Sonnet으로 대본 칸 정리 (열쇠가 있을 때, 한 번에 하나씩)
 let rSortAll = false;   // 10/11: '전부 다시 시도'는 정리 중이어도 끝나면 남은 것까지 이어서
@@ -1209,7 +1209,7 @@ async function onRefSheetClick(e) {
 const S = {
   current: LS.get('sw.current', null), editing: false,
   attached: new Set(LS.get('sw.attached', [])),
-  scFilter: '전체', scQ: '', openId: null, sheetEditing: false, sheetConfirm: false,
+  scFilter: '전체', scQ: '', scOpenAll: LS.get('sw.scOpenAll', true), openId: null, sheetEditing: false, sheetConfirm: false,
   hooks: null, hooksBusy: false, hooksMsg: '', revBusy: false, sugg: {}, alts: LS.get('sw.alts', []),
   genre: LS.get('sw.genre', 'econ') === 'beauty' ? 'beauty' : 'econ', bRef: LS.get('sw.bRef', ''), bcFilter: '전체', bcQ: '',   // 1.12.0 경제 / 뷰티(영어)
 };
@@ -1683,7 +1683,69 @@ const SC_TABS = [
   { beauty: false, count: '#scriptCount', filter: '#scFilter', list: '#scList', f: 'scFilter', q: 'scQ', empty: '아직 완성 대본이 없어요. 대본 탭에서 뽑고 ★ 저장을 누르면 여기 쌓여요' },
   { beauty: true, count: '#beautyCount', filter: '#bcFilter', list: '#bcList', f: 'bcFilter', q: 'bcQ', empty: '아직 뷰티 대본이 없어요. 만들기에서 뷰티를 고르고 영어 대본을 뽑아 ★ 저장하면 여기 쌓여요' },
 ];
+// ── 완성대본 카드에서 바로 수정 요청 (1.18.0) ────────────────
+// 카드의 요청 칸에 적고 보내면 Fable(열쇠 없으면 맥북 Claude)이 그 대본을 요청대로 고쳐 그 자리에 덮어쓴다. 고치기 전 것은 x.prev 에 한 번 남는다.
+// 맥북에 보낸 요청은 sw.macFix 에 남겨 앱을 닫았다 열어도 이어받는다.
+const FIX = { job: null, msg: '', ctl: null, drafts: LS.get('sw.fixDrafts', {}) };
+function fixSay(m) { FIX.msg = m; document.querySelectorAll('[data-fixmsg]').forEach((p) => { p.textContent = m; }); }
+async function runFix(x, request, resume) {
+  if (FIX.job && !resume) { toast('앞 수정 요청이 끝난 뒤에 보낼 수 있어요'); return; }
+  if (!claudeKey() && !SW.cfg().token) { toast('설정 ①에 GitHub 열쇠가 있어야 맥북에 보낼 수 있어요'); return; }
+  FIX.job = { scriptId: x.id, request }; FIX.msg = resume ? '맥북에 보낸 수정 요청을 이어서 기다리는 중…' : '맥북에 보내는 중…'; FIX.ctl = new AbortController(); renderScripts();
+  let keep = false;
+  try {
+    const bref = isBeauty(x) ? beautyRefs().find((r) => r.id === (x.input && x.input.refId)) : null;
+    const prompt = resume ? '' : (isBeauty(x) ? buildBeautyRevisePrompt(x, request, bref ? beautyRefPack(bref) : null) : buildRevisePrompt(x, request));
+    const text = await askBest(prompt, { signal: FIX.ctl.signal, kind: '다듬기', resume, say: fixSay, onLen: (n) => fixSay(`고치는 중… ${n}자`),
+      onSent: (req) => LS.set('sw.macFix', { ...req, scriptId: x.id, request, at: Date.now() }) });
+    const cur = allScripts().find((s) => s.id === x.id) || x;
+    const v = versionsFrom(text, cur.input || {})[0];
+    if (isBeauty(cur)) beautyDecorate([v], cur.input || {});
+    const base = { ...cur }; delete base._wait; delete base.prev;
+    const now = localISO();
+    sPut({ ...base, title: v.title || cur.title, cover: v.cover && v.cover.length ? v.cover : cur.cover, structure: v.structure || cur.structure, hookType: v.hookType || cur.hookType,
+      slots: v.slots, ctaKeyword: v.ctaKeyword || cur.ctaKeyword, caption: v.caption || cur.caption, hashtags: v.hashtags && v.hashtags.length ? v.hashtags : cur.hashtags, needCheck: v.needCheck || [],
+      updatedAt: now, fixes: (cur.fixes || []).concat([{ at: now, request }]).slice(-20),
+      prev: { title: cur.title, cover: cur.cover, slots: cur.slots, caption: cur.caption, hashtags: cur.hashtags, needCheck: cur.needCheck, ctaKeyword: cur.ctaKeyword, at: cur.updatedAt || cur.createdAt } });
+    delete FIX.drafts[x.id]; LS.set('sw.fixDrafts', FIX.drafts);
+    toast('요청대로 고쳤어요. 마음에 안 들면 ↩ 고치기 전으로');
+  } catch (e) {
+    keep = !!(e && e.keep);
+    if (resume && e && e.gone) { /* 이어받을 요청이 이미 없어졌으면 조용히 */ }
+    else if (!isAbort(e)) toast(errMsg(e));
+  } finally { FIX.job = null; FIX.ctl = null; FIX.msg = ''; if (!keep) LS.set('sw.macFix', null); renderScripts(); }
+}
+function onCardClick(e) {
+  const tg = e.target.closest('[data-act="toggleAll"]');
+  if (tg) { S.scOpenAll = !S.scOpenAll; LS.set('sw.scOpenAll', S.scOpenAll); renderScripts(); return; }
+  const c = e.target.closest('[data-id]'); if (!c) return;
+  const x = allScripts().find((s) => s.id === c.dataset.id); if (!x) return;
+  const b = e.target.closest('[data-act]');
+  if (!b) {
+    if (e.target.closest('[data-open]') || (!S.scOpenAll && !e.target.closest('.sc-fix, .sc-busy'))) { S.openId = x.id; S.sheetEditing = false; S.sheetConfirm = false; renderSheet(); }
+    return;
+  }
+  const act = b.dataset.act;
+  if (act === 'fixSend') {
+    const ta = c.querySelector('textarea[data-fix]'); const req = (ta && ta.value || '').trim();
+    if (!req) { toast('어떻게 고칠지 적어 주세요'); if (ta) ta.focus(); return; }
+    runFix(x, req);
+  } else if (act === 'fixStop') { if (FIX.ctl) FIX.ctl.abort(); }
+  else if (act === 'cardEdit') { S.openId = x.id; S.sheetEditing = true; S.sheetConfirm = false; renderSheet(); }
+  else if (act === 'cardCopy') copyText(scriptText(x), '대본');
+  else if (act === 'fixUndo' && x.prev) {
+    const base = { ...x }; delete base._wait; delete base.prev;
+    sPut({ ...base, title: x.prev.title, cover: x.prev.cover, slots: x.prev.slots, caption: x.prev.caption, hashtags: x.prev.hashtags, needCheck: x.prev.needCheck, ctaKeyword: x.prev.ctaKeyword, updatedAt: localISO() });
+    toast('고치기 전 대본으로 돌렸어요');
+  }
+}
+function onCardInput(e) { const ta = e.target.closest('textarea[data-fix]'); if (!ta) return; const c = ta.closest('[data-id]'); if (!c) return; if (ta.value.trim()) FIX.drafts[c.dataset.id] = ta.value; else delete FIX.drafts[c.dataset.id]; LS.set('sw.fixDrafts', FIX.drafts); }
 function renderScripts() {
+  const ae = document.activeElement, keep = ae && ae.matches && ae.matches('textarea[data-fix]') ? { id: ae.id, a: ae.selectionStart, b: ae.selectionEnd } : null;   // 요청을 적는 중에 목록이 다시 그려져도 커서를 지킨다
+  renderScriptsInner();
+  if (keep) { const t = document.getElementById(keep.id); if (t) { t.focus(); try { t.setSelectionRange(keep.a, keep.b); } catch { /* 무시 */ } } }
+}
+function renderScriptsInner() {
   const every = allScripts();
   const todo = every.filter((x) => x.auto && (x.status || '초안') === '초안').length;   // 1.8.0 맥북이 매일 뽑은 대본 중 아직 안 찍은 것
   const nb = $('#scriptNavCount'); if (nb) nb.textContent = todo ? String(todo) : '';
@@ -1701,15 +1763,25 @@ function renderScripts() {
     if (!list.length) {
       box.innerHTML = `<div class="empty"><b>${t.beauty ? '💄' : '📼'}</b>${all.length ? '조건에 맞는 대본이 없어요' : t.empty}</div>`;
     } else {
-      box.innerHTML = list.map((x) => {
+      // 1.18.0 (12/16 사용자 "완성대본 탭에서 주르륵 확인, 그 페이지에서 직접 수정·수정 요청 바로"): 카드에 대본 전체를 펼쳐 두고, 카드마다 수정 요청 칸·직접 고치기
+      box.innerHTML = `<div class="sc-viewbar"><button class="chip${S.scOpenAll ? ' is-on' : ''}" type="button" data-act="toggleAll" aria-pressed="${S.scOpenAll}">${S.scOpenAll ? '📜 대본 펼쳐 보는 중' : '📜 대본 펼쳐 보기'}</button><span class="hint small">${S.scOpenAll ? '누르면 첫 줄만 보여요' : '누르면 카드마다 대본 전체가 보여요'}</span></div>` + list.map((x) => {
         const st = x.status || '초안';
         const said = (x.slots || []).map((sl) => sl.lines.map((l) => l.text).join(' ')).join(' ');
         const len = t.beauty ? `${enWords(said)}단어` : `${said.length}자`;
-        return `<button class="sc-card" type="button" data-id="${esc(x.id)}">
+        const fixing = FIX.job && FIX.job.scriptId === x.id;
+        const src = x.auto && x.source ? (x.source.kind === '레퍼런스' ? `${x.source.via === '레이더 대본제작' ? '🎬 레이더' : '🔗 레퍼'} ${x.source.refCode || ''}` : '📰 오늘 이슈') : '';
+        const full = S.scOpenAll ? `<div class="sc-full"${t.beauty ? ' lang="en"' : ''}>${(x.slots || []).map((sl) => `<div class="sl"><em>${esc(sl.slot)}</em>${sl.lines.map((l) => `<p>${esc(l.text)}${l.visual ? `<small>( ${esc(l.visual)} )</small>` : ''}</p>`).join('')}</div>`).join('')}</div>` : '';
+        const fixBox = fixing
+          ? `<div class="sc-busy in-card"><div class="pbar"><i></i></div><p data-fixmsg>${esc(FIX.msg || '맥북에 보내는 중…')}</p><p class="hint small">요청: ${esc(FIX.job.request)}</p><button class="ghost-btn" type="button" data-act="fixStop">그만</button></div>`
+          : `<div class="sc-fix"><label class="sr-only" for="fx-${esc(x.id)}">수정 요청</label><textarea id="fx-${esc(x.id)}" class="paper" data-fix rows="2" placeholder="수정 요청 — 예: 후킹 더 세게, 해결 칸에 숫자 하나만">${esc(FIX.drafts[x.id] || '')}</textarea>
+            <div class="sc-btns"><button class="aqua-btn small" type="button" data-act="fixSend"${FIX.job ? ' disabled' : ''}>✏️ 수정 요청</button><button class="ghost-btn" type="button" data-act="cardEdit">직접 고치기</button><button class="ghost-btn" type="button" data-act="cardCopy">복사</button>${x.prev ? '<button class="ghost-btn" type="button" data-act="fixUndo">↩ 고치기 전으로</button>' : ''}</div></div>`;
+        return `<div class="sc-card" data-id="${esc(x.id)}">
+        <button class="sc-open" type="button" data-open>
         <span class="bar"><span>${fmtDate(x.createdAt)} · ${esc(x.structure || '')}</span><span class="st st-${esc(st)}">${esc(st)}</span></span>
         <span class="in"><span class="hk"${t.beauty ? ' lang="en"' : ''}>${esc(hookOf(x))}</span><span class="ti">${esc(x.title)}</span>
-        <span class="chips">${x.auto ? '<span class="tag auto">🤖 자동</span>' : ''}${t.beauty && x.source && x.source.code ? `<span class="tag">레퍼 ${esc(x.source.code)}</span>` : ''}<span class="tag used">${esc(x.hookType || '후킹')}</span><span class="tag">${len}</span>${x.ctaKeyword ? `<span class="tag">'${esc(x.ctaKeyword)}'</span>` : ''}${x._wait ? '<span class="tag wait">⏳ 올리는 중</span>' : ''}</span></span>
-      </button>`;
+        <span class="chips">${x.auto ? '<span class="tag auto">🤖 자동</span>' : ''}${src ? `<span class="tag">${esc(src)}</span>` : ''}${t.beauty && x.source && x.source.code ? `<span class="tag">레퍼 ${esc(x.source.code)}</span>` : ''}<span class="tag used">${esc(x.hookType || '후킹')}</span><span class="tag">${len}</span>${x.ctaKeyword ? `<span class="tag">'${esc(x.ctaKeyword)}'</span>` : ''}${x.fixes && x.fixes.length ? `<span class="tag">✏️ 수정 ${x.fixes.length}</span>` : ''}${x._wait ? '<span class="tag wait">⏳ 올리는 중</span>' : ''}</span></span>
+        </button>${full}${fixBox}
+      </div>`;
       }).join('');
     }
   });
@@ -1848,9 +1920,10 @@ function init() {
   $('#resultBody').addEventListener('click', onResultClick);
   $('#scFilter').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; S.scFilter = b.dataset.f; renderScripts(); });
   $('#scQ').addEventListener('input', (e) => { S.scQ = e.target.value.trim(); renderScripts(); });
-  const openCard = (e) => { const c = e.target.closest('[data-id]'); if (!c) return; S.openId = c.dataset.id; S.sheetEditing = false; S.sheetConfirm = false; renderSheet(); };
-  $('#scList').addEventListener('click', openCard);
-  $('#bcList').addEventListener('click', openCard);
+  ['#scList', '#bcList'].forEach((id) => { $(id).addEventListener('click', onCardClick); $(id).addEventListener('input', onCardInput); });
+  const fxPend = LS.get('sw.macFix', null);   // 맥북에 보낸 수정 요청도 앱을 닫았다 열면 이어서 기다린다 (40분까지)
+  if (fxPend && fxPend.id && fxPend.scriptId && !claudeKey() && Date.now() - (fxPend.at || 0) < 40 * 60 * 1000) setTimeout(() => { const x = allScripts().find((v) => v.id === fxPend.scriptId); if (x) runFix(x, fxPend.request || '', fxPend); else LS.set('sw.macFix', null); }, 1500);
+  else if (fxPend) LS.set('sw.macFix', null);
   $('#bcFilter').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; S.bcFilter = b.dataset.f; renderScripts(); });
   $('#bcQ').addEventListener('input', (e) => { S.bcQ = e.target.value.trim(); renderScripts(); });
   $('#sheetBody').addEventListener('click', onSheetClick);
