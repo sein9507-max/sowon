@@ -161,7 +161,7 @@
   function normYt(x) {
     const t = x.topicBy === 'ai' ? { topic: x.topic || '', word: x.topicWord || '' } : x.topic ? { topic: x.topic, word: x.topicWord || '' } : topicOf(`${x.title} ${x.caption}`);
     return { id: `yt:${x.id}`, code: x.id, platform: 'yt', region: x.region || (/US/.test(x.source || '') ? '해외' : '국내'), kind: x.kind === 'shorts' ? 'shorts' : 'video', url: x.url, user: x.user || '', caption: `${x.title || ''}\n${x.caption || ''}`.trim(), title: x.title || '', views: x.views ?? null, likes: x.likes ?? null, comments: x.comments ?? null, shares: null,
-      postedAt: x.postedAt, capturedAt: x.capturedAt, seenAt: x.seenAt || x.capturedAt, thumb: x.thumb || '', carouselCount: null, audio: '', duration: x.duration || null, followers: null, topic: t.topic, topicWord: t.word, category: x.category || '', source: x.source || '유튜브 인기 KR', history: Array.isArray(x.history) ? x.history : [] };
+      postedAt: x.postedAt, capturedAt: x.capturedAt, seenAt: x.seenAt || x.capturedAt, thumb: x.thumb || '', carouselCount: null, audio: '', duration: x.duration || null, followers: null, medianViews: x.medianViews || null, medianN: x.medianN || null, topic: t.topic, topicWord: t.word, category: x.category || '', source: x.source || '유튜브 인기 KR', history: Array.isArray(x.history) ? x.history : [] };
   }
   function parseIssues(md) {       // 뉴스수집/트렌드/<날짜>.md 의 마지막 '⭐ 탑 20'
     const lines = md.split('\n'); let time = '', list = [], cur = null, curTime = '';
@@ -430,10 +430,14 @@
       if (c.planned) add(`👤 계정 릴스 탭 ${c.opened}/${c.planned}개 (검색 걸림 ${c.hits} · 감시 차례 ${c.due} · 후보 ${c.cands}) → 조회수 ${c.views}개, 지난 검사 뒤 새로 올라온 릴스 ${c.newSince}개${c.blocked ? ' · ⚠️ 로그인 창이 떠서 멈춤' : ''}`, c.blocked ? 'warn' : '');
       else add(`👤 계정 릴스 탭 쉼 — ${c.why || ''}`, 'muted');
       add(`🎬 릴스 상세 ${d.opened || 0}개 → 새 글 ${d.new || 0}개 (새로 올라온 ${d.newSince || 0} · 검색 ${d.fromSearch || 0} · 처음 본 계정 앞쪽 ${d.front || 0}) · 옛 글 ${d.old || 0} · 아는 글 숫자만 새로 ${d.updated || 0}`);
+      if (a.carousel) add(`🖼 캐러셀: 프로필 첫 화면 ${a.carousel.mains || 0}개 · 게시물 검색 ${a.carousel.found || 0}개 → 새 캐러셀 ${a.carousel.new || 0}개${a.carousel.images ? ` · 사진 ${a.carousel.images}개` : ''} · 숫자 새로 ${a.carousel.refreshed || 0}개`);
+      if (c.followKnown) add(`🧭 대본 확정 계정의 팔로잉 ${c.followKnown}개 쌓임 · 이번에 ${c.follow || 0}개 열어 봄`, 'muted');
       if (a.newAccounts && a.newAccounts.length) add(`★ 새 감시 계정 ${a.newAccounts.length}개: ${a.newAccounts.slice(0, 6).map((u) => '@' + u).join(' ')}`);
       add(`감시 계정 ${c.watchActive ?? '?'}개 활동 · ${c.resting ?? 0}개 쉼 · ${a.secs || 0}초 걸림`, 'muted');
     } else add(`Aside 쉼 — ${a.skip || '이 시각엔 유튜브만'}`, 'muted');
     if (L.blockedUntil) add(`⚠️ 인스타 계정 탭이 로그인 창으로 막혀 ${hm(L.blockedUntil)}까지 쉬어요(로그인은 하지 않아요)`, 'warn');
+    const ya = L.youtubeAside || {};
+    if (ya.ran && ya.tags) add(`▶ 유튜브 쇼츠(Aside): 해시태그 ${ya.tags.pages || 0}쪽에서 ${ya.tags.seen || 0}개 봄 → 일주일 안 ${ya.tags.fresh || 0}개 · 채널 탭 ${(ya.channels || {}).opened || 0}개 → ${(ya.channels || {}).new || 0}개`);
     add(`📺 유튜브 ${L.youtube || 0}개 · 인스타 ${L.insta || 0}개 저장 · 💵 Apify 이번 달 $${Number(L.apify && L.apify.month || 0).toFixed(2)} / $${L.apify && L.apify.cap || ''}`, 'muted');
     const runs = (collect.runs || []).slice(0, 8);
     if (runs.length) add('최근: ' + runs.map((r) => { const x = r.aside || {}; return `${hm(r.at)} ${x.ran ? `계정 ${(x.accounts || {}).opened || 0}·새 글 ${(x.details || {}).new || 0}` : '유튜브만'}`; }).join(' │ '), 'hint');
@@ -750,7 +754,7 @@
   if (token) { loadHistory(); pollJobs(true); }
   window.radarDebug = { get items() { return items; }, metrics, filtered, noiseOf, talkOf, hookOf, structOf, fitGroup, F, get hidden() { return hiddenNoise; }, get merged() { return mergedDup; } };   // 시험·진단용(읽기)
   // 배포가 바뀌면 열려 있던 탭이 스스로 다시 뜬다(11/5: 어젯밤부터 열려 있던 탭이 옛 코드로 "전체 7 · 0개 표시"를 보여 주던 것. 🔄 새로고침은 자료만 다시 읽는다)
-  const VERSION = '1.15.0';   // index.html 의 radar.js?v= 과 같게 올린다
+  const VERSION = '1.15.1';   // index.html 의 radar.js?v= 과 같게 올린다
   async function checkVersion() { try { const r = await fetch(`index.html?_=${Date.now()}`, { cache: 'no-store' }); const m = (await r.text()).match(/radar\.js\?v=([\d.]+)/); if (m && m[1] !== VERSION) location.reload(); } catch { /* 파일로 열었거나 잠깐 끊김 */ } }
   setInterval(() => { if (!document.hidden) { checkVersion(); loadAll(false); } }, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
